@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torchlight</title>
+<style>
+  :root {
+    --ink: #dbe4ff;
+    --dim: #8b9bc6;
+    --amber: #ffc857;
+    --green: #34e0a1;
+    --panel: rgba(10, 14, 26, 0.82);
+    --line: rgba(140, 160, 210, 0.22);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+
+  /* ---- HUD ---- */
+  #hud { position: fixed; top: 14px; left: 14px; z-index: 5; pointer-events: none; }
+  .hud-panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 14px; min-width: 176px; backdrop-filter: blur(6px);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.45);
+  }
+  .hud-row { display: flex; justify-content: space-between; gap: 14px; line-height: 1.5; }
+  .hud-row .k { color: var(--dim); font-size: 11px; letter-spacing: 0.12em; }
+  .hud-row .v { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
+  .hud-title { font-size: 12px; letter-spacing: 0.22em; color: var(--amber); font-weight: 700; margin-bottom: 6px; }
+  .hud-time { color: var(--ink); }
+  .hud-gems .v { color: #3ad6ff; }
+  .hud-flares .v { color: #ffb37a; }
+  .hud-best { color: var(--dim); font-size: 11px; }
+
+  /* ---- overlays ---- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(120% 100% at 50% 30%, rgba(13,18,36,0.72), rgba(4,6,12,0.94));
+    backdrop-filter: blur(3px);
+  }
+  .panel {
+    text-align: center; max-width: 560px; padding: 34px 40px; border-radius: 20px;
+    background: var(--panel); border: 1px solid var(--line);
+    box-shadow: 0 20px 70px rgba(0,0,0,0.6);
+  }
+  .panel h1 {
+    margin: 0 0 6px; font-size: clamp(40px, 9vw, 72px); letter-spacing: 0.06em; font-weight: 800;
+    color: #fff; text-shadow: 0 0 34px rgba(255, 200, 87, 0.55);
+  }
+  .panel .tag { margin: 0 0 20px; color: var(--dim); font-size: 16px; }
+  .help { text-align: left; margin: 0 auto 22px; padding: 0; list-style: none; max-width: 430px; }
+  .help li { margin: 9px 0; color: var(--ink); font-size: 15px; }
+  .help b { color: var(--amber); font-weight: 700; }
+  .help .kbd {
+    display: inline-block; padding: 1px 7px; margin-right: 4px; border: 1px solid var(--line);
+    border-radius: 5px; background: rgba(255,255,255,0.05); font-family: ui-monospace, monospace; font-size: 12px;
+  }
+  .cta { color: var(--dim); font-size: 14px; letter-spacing: 0.04em; }
+  .cta strong { color: var(--green); }
+  .stats { font-size: 17px; line-height: 1.8; color: var(--ink); }
+  .stats b { color: var(--amber); font-variant-numeric: tabular-nums; }
+  .hidden { display: none !important; }
+
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Torchlight: find your way out of the maze with the keyboard or the mouse"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="hud-panel">
+    <div class="hud-title" id="hud-title">TORCHLIGHT</div>
+    <div class="hud-row"><span class="k">LEVEL</span><span class="v" id="hud-level">1</span></div>
+    <div class="hud-row"><span class="k">RUN</span><span class="v" id="hud-run">1</span></div>
+    <div class="hud-row"><span class="k">TIME</span><span class="v hud-time" id="hud-time">0:00.0</span></div>
+    <div class="hud-row"><span class="k">STEPS</span><span class="v" id="hud-steps">0</span></div>
+    <div class="hud-row hud-gems"><span class="k">GEMS</span><span class="v" id="hud-gems">0 / 0</span></div>
+    <div class="hud-row hud-flares"><span class="k">FLARES</span><span class="v" id="hud-flares">0</span></div>
+    <div class="hud-best" id="hud-best"></div>
+  </div>
+</div>
+
+<div id="title" class="overlay">
+  <div class="panel">
+    <h1>TORCHLIGHT</h1>
+    <p class="tag">A maze that fills in as you go. Find the green way out.</p>
+    <ul class="help">
+      <li><b>Move</b> with <span class="kbd">W A S D</span>/<span class="kbd">&#8592;&#8593;&#8595;&#8594;</span>, or click a lit path to run there.</li>
+      <li><b>Find</b> the green exit &mdash; it glows faintly through the dark.</li>
+      <li><b>Grab</b> the cyan gems hidden in dead ends; they are worth finding.</li>
+      <li><b>Flare</b> with <span class="kbd">Space</span> to light a wide radius for a moment.</li>
+      <li><span class="kbd">R</span> restart &middot; <span class="kbd">M</span> sound on/off</li>
+    </ul>
+    <p class="cta">Press <strong>Enter</strong> or click to light the torch</p>
+  </div>
+</div>
+
+<div id="clear" class="overlay hidden">
+  <div class="panel">
+    <h1 style="color:var(--green); text-shadow:0 0 34px rgba(52,224,161,0.5);">Escaped!</h1>
+    <p class="stats" id="clear-stats"></p>
+    <p class="cta">Press <strong>Enter</strong> or click for the next, deeper maze</p>
+  </div>
+</div>
+
+<div id="win" class="overlay hidden">
+  <div class="panel">
+    <h1>You escaped<br>the Labyrinth</h1>
+    <p class="stats" id="win-stats"></p>
+    <p class="cta">Press <strong>Enter</strong> or click to run it again</p>
+  </div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<script>
+'use strict';
+// =========================================================================
+//  TORCHLIGHT  --  a single-file maze game. No network, no external files,
+//  no eval. Every maze is generated in code and explored with a torch that
+//  only ever reveals what you have walked past.
+// =========================================================================
+
+/* ---------------------------- palette ---------------------------------- */
+var FLOOR = [28, 36, 60];     // lit floor
+var WALL  = [66, 80, 118];    // lit wall (reads instantly against the floor)
+var WALLTOP = [112, 130, 172];// wall top highlight
+var GEM   = [58, 214, 255];   // cyan gems
+var EXIT  = [52, 224, 161];   // green exit
+var PLAYER= [255, 200, 87];   // amber player
+var FOG   = [7, 10, 18];
+
+var LEVEL_SIZES = [11, 15, 19, 23, 27];   // maze side length, odd, grows each level
+var TILE = 46;                             // world tile size in px
+var TORCH = 3.7;                           // torch radius in cells
+var FLARE_RADIUS = 8;                      // flare reveal radius in cells
+var FLARE_SECONDS = 2.4;
+var MOVE_TIME = 0.085;                     // seconds to cross one cell
+
+/* ---------------------------- canvas ----------------------------------- */
+var canvas = document.getElementById('game');
+var ctx = canvas.getContext('2d');
+var W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth || 1280; H = window.innerHeight || 720;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------------------------- audio ------------------------------------ */
+var audio = { ctx: null, muted: false, ready: false };
+function initAudio() {
+  if (audio.ready) return;
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audio.ctx = new AC();
+    audio.ready = true;
+  } catch (e) { /* no sound */ }
+}
+function tone(freq, dur, type, vol, when) {
+  if (!audio.ctx || audio.muted) return;
+  var t0 = (when || audio.ctx.currentTime);
+  var osc = audio.ctx.createOscillator();
+  var g = audio.ctx.createGain();
+  osc.type = type || 'sine';
+  osc.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol || 0.12, t0 + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(g); g.connect(audio.ctx.destination);
+  osc.start(t0); osc.stop(t0 + dur + 0.02);
+}
+var SFX = {
+  bump: function(){ tone(70, 0.09, 'triangle', 0.16); },
+  gem:  function(){ tone(880, 0.1, 'sine', 0.14); tone(1320, 0.16, 'sine', 0.12, audio.ctx && audio.ctx.currentTime + 0.06); },
+  flare:function(){ tone(220, 0.5, 'sawtooth', 0.05); tone(440, 0.4, 'sine', 0.06); },
+  exit: function(){ var a=[523,659,784,1046]; for (var i=0;i<a.length;i++) tone(a[i], 0.22, 'triangle', 0.14, audio.ctx && audio.ctx.currentTime + i*0.09); },
+  click:function(){ tone(520, 0.05, 'square', 0.06); }
+};
+
+/* ---------------------------- state ------------------------------------ */
+var S = {
+  phase: 'title',       // title | playing | clear | win
+  level: 0,             // index into LEVEL_SIZES
+  n: 0,                 // maze side length
+  walls: null,          // Uint8Array, 1 = wall
+  revealed: null,       // Uint8Array, 1 = seen (map fills as you go)
+  gems: null,           // Uint8Array, 1 = gem here
+  gemTotal: 0, gemGot: 0,
+  startR: 1, startC: 1,
+  exitR: 0, exitC: 0,
+  // player
+  pr: 1, pc: 1,         // current cell
+  px: 0, py: 0,         // pixel position
+  tween: null,          // {tr, tc, fromX, fromY, toX, toY, t}
+  queue: [],            // cells waiting to be entered
+  // run accounting
+  run: 1,
+  steps: 0,
+  time: 0, started: false,
+  flares: 0, flareT: 0,
+  best: {},             // level index -> best time seconds
+  totals: { time: 0, steps: 0, gems: 0 }
+};
+
+var titleEl = document.getElementById('title');
+var clearEl = document.getElementById('clear');
+var winEl = document.getElementById('win');
+var hudEl = document.getElementById('hud');
+var statusEl = document.getElementById('status');
+
+function say(msg) { statusEl.textContent = msg; }
+
+/* ---------------------------- maze ------------------------------------- */
+function makeMaze(n) {
+  // Iterative recursive-backtracker over odd-coordinate cells: a perfect
+  // maze (every two cells have exactly one path), so dead ends are real.
+  var walls = new Uint8Array(n * n); walls.fill(1);
+  var stack = [1 * n + 1];
+  walls[1 * n + 1] = 0;
+  while (stack.length) {
+    var cur = stack[stack.length - 1];
+    var r = (cur / n) | 0, c = cur % n, dirs = [];
+    if (r > 1 && walls[(r - 2) * n + c]) dirs.push([-2, 0, -1, 0]);
+    if (r < n - 2 && walls[(r + 2) * n + c]) dirs.push([2, 0, 1, 0]);
+    if (c > 1 && walls[r * n + (c - 2)]) dirs.push([0, -2, 0, -1]);
+    if (c < n - 2 && walls[r * n + (c + 2)]) dirs.push([0, 2, 0, 1]);
+    if (dirs.length) {
+      var d = dirs[(Math.random() * dirs.length) | 0];
+      walls[(r + d[2]) * n + (c + d[3])] = 0;
+      var nr = r + d[0], nc = c + d[1];
+      walls[nr * n + nc] = 0;
+      stack.push(nr * n + nc);
+    } else stack.pop();
+  }
+  return walls;
+}
+function isOpen(r, c) { return r >= 0 && c >= 0 && r < S.n && c < S.n && !S.walls[r * S.n + c]; }
+function openNeighbors(r, c) {
+  var k = 0;
+  if (isOpen(r - 1, c)) k++;
+  if (isOpen(r + 1, c)) k++;
+  if (isOpen(r, c - 1)) k++;
+  if (isOpen(r, c + 1)) k++;
+  return k;
+}
+function placeGems() {
+  // Gems go in dead ends (one open neighbor), never on the start or exit.
+  var dead = [];
+  for (var r = 0; r < S.n; r++) {
+    for (var c = 0; c < S.n; c++) {
+      if ((r === S.startR && c === S.startC) || (r === S.exitR && c === S.exitC)) continue;
+      if (isOpen(r, c) && openNeighbors(r, c) === 1) dead.push(r * S.n + c);
+    }
+  }
+  // shuffle
+  for (var i = dead.length - 1; i > 0; i--) {
+    var j = (Math.random() * (i + 1)) | 0;
+    var t = dead[i]; dead[i] = dead[j]; dead[j] = t;
+  }
+  S.gems = new Uint8Array(S.n * S.n);
+  S.gemGot = 0;
+  var count = Math.min(dead.length, 2 + S.level * 2);
+  for (var k = 0; k < count; k++) S.gems[dead[k]] = 1;
+  S.gemTotal = count;
+}
+
+/* ---------------------------- level control ---------------------------- */
+function startLevel(idx) {
+  S.level = idx;
+  S.n = LEVEL_SIZES[idx];
+  S.walls = makeMaze(S.n);
+  S.revealed = new Uint8Array(S.n * S.n);
+  S.exitR = S.n - 2; S.exitC = S.n - 2;
+  S.startR = 1; S.startC = 1;
+  placeGems();
+  S.pr = S.startR; S.pc = S.startC;
+  S.px = (S.startC + 0.5) * TILE; S.py = (S.startR + 0.5) * TILE;
+  S.tween = null; S.queue = [];
+  S.steps = 0; S.time = 0; S.started = false;
+  S.flares = 2; S.flareT = 0;
+  revealAround();
+  updateHUD();
+  S.phase = 'playing';
+  titleEl.classList.add('hidden');
+  clearEl.classList.add('hidden');
+  winEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  say('Level ' + (idx + 1) + ' of ' + LEVEL_SIZES.length + ': find the green exit.');
+}
+function restartLevel() {
+  S.run++;
+  startLevel(S.level);
+  say('Level restarted, run ' + S.run + '.');
+}
+function nextLevel() {
+  if (S.level + 1 < LEVEL_SIZES.length) {
+    startLevel(S.level + 1);
+  } else {
+    // victory
+    S.phase = 'win';
+    hudEl.classList.add('hidden');
+    var m = fmtClock(S.totals.time), s = S.totals.steps, g = S.totals.gems;
+    document.getElementById('win-stats').innerHTML =
+      'Total time <b>' + m + '</b> &middot; <b>' + s + '</b> steps &middot; <b>' + g + '</b> gems';
+    winEl.classList.remove('hidden');
+    say('You escaped the Labyrinth. Time ' + m + ', ' + s + ' steps, ' + g + ' gems.');
+  }
+}
+function showClear() {
+  S.phase = 'clear';
+  hudEl.classList.add('hidden');
+  document.getElementById('clear-stats').innerHTML =
+    'Time <b>' + fmtClock(S.time) + '</b> &middot; <b>' + S.steps + '</b> steps &middot; <b>' + S.gemGot + '/' + S.gemTotal + '</b> gems';
+  clearEl.classList.remove('hidden');
+  say('Escaped level ' + (S.level + 1) + '. Time ' + fmtClock(S.time) + ', ' + S.steps + ' steps.');
+}
+
+/* ---------------------------- movement -------------------------------- */
+function cellPx(r, c) { return (c + 0.5) * TILE; }
+function cellPy(r, c) { return (r + 0.5) * TILE; }
+
+function startTween(tr, tc) {
+  S.tween = { tr: tr, tc: tc, fromX: S.px, fromY: S.py, toX: cellPx(tr, tc), toY: cellPy(tr, tc), t: 0 };
+  S.steps++;
+  if (!S.started) { S.started = true; }
+  updateHUD();
+}
+function tryStep(dr, dc) {
+  // A keyboard step: cancel any auto-path and step one cell if open.
+  S.queue = [];
+  var nr = S.pr + dr, nc = S.pc + dc;
+  if (isOpen(nr, nc)) {
+    if (!S.tween) startTween(nr, nc);
+    else S.queue.push({ r: nr, c: nc });
+  } else {
+    SFX.bump();
+    bump(dr, dc);
+  }
+}
+function pathTo(tr, tc) {
+  // BFS over open cells from the player to (tr,tc); returns cells after the start.
+  var n = S.n, seen = new Uint8Array(n * n), prev = new Int32Array(n * n).fill(-1);
+  var start = S.pr * n + S.pc, goal = tr * n + tc;
+  if (goal === start) return [];
+  var q = [start], head = 0; seen[start] = 1;
+  while (head < q.length) {
+    var cur = q[head++];
+    var r = (cur / n) | 0, c = cur % n;
+    var dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+    for (var i = 0; i < 4; i++) {
+      var nr = r + dirs[i][0], nc = c + dirs[i][1];
+      if (!isOpen(nr, nc) || seen[nr * n + nc]) continue;
+      seen[nr * n + nc] = 1;
+      prev[nr * n + nc] = cur;
+      if (nr === tr && nc === tc) { head = q.length; break; }
+      q.push(nr * n + nc);
+    }
+  }
+  if (!seen[goal]) return [];
+  var path = [], p = goal;
+  while (p !== start) { path.push({ r: (p / n) | 0, c: p % n }); p = prev[p]; }
+  path.reverse();
+  return path;
+}
+function bump(dr, dc) {
+  // A tiny nudge into the wall and back: you can feel the dead end.
+  S.bumpX = (S.bumpX || 0) + dc * 7;
+  S.bumpY = (S.bumpY || 0) + dr * 7;
+}
+
+/* ---------------------------- torch ------------------------------------ */
+function revealAround() {
+  var x = S.px / TILE, y = S.py / TILE, rad = (S.flareT > 0 ? FLARE_RADIUS : TORCH) + 0.6;
+  var r0 = Math.max(0, Math.floor(y - rad)), r1 = Math.min(S.n - 1, Math.ceil(y + rad));
+  var c0 = Math.max(0, Math.floor(x - rad)), c1 = Math.min(S.n - 1, Math.ceil(x + rad));
+  var r2 = rad * rad;
+  for (var r = r0; r <= r1; r++) {
+    for (var c = c0; c <= c1; c++) {
+      var dx = c + 0.5 - x, dy = r + 0.5 - y;
+      if (dx * dx + dy * dy <= r2) S.revealed[r * S.n + c] = 1;
+    }
+  }
+}
+
+/* ---------------------------- input ------------------------------------ */
+window.addEventListener('keydown', function (e) {
+  var k = e.key;
+  if (S.phase === 'title' || S.phase === 'clear' || S.phase === 'win') {
+    if (k === 'Enter' || k === ' ') { e.preventDefault(); beginFromScreen(); }
+    return;
+  }
+  if (k === 'ArrowUp' || k === 'w' || k === 'W') { e.preventDefault(); tryStep(-1, 0); }
+  else if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); tryStep(1, 0); }
+  else if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); tryStep(0, -1); }
+  else if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); tryStep(0, 1); }
+  else if (k === ' ') { e.preventDefault(); useFlare(); }
+  else if (k === 'r' || k === 'R') restartLevel();
+  else if (k === 'm' || k === 'M') { audio.muted = !audio.muted; say(audio.muted ? 'Sound off.' : 'Sound on.'); }
+});
+function beginFromScreen() {
+  initAudio();
+  SFX.click();
+  if (S.phase === 'title') { S.totals = { time: 0, steps: 0, gems: 0 }; S.run = 1; startLevel(0); }
+  else if (S.phase === 'clear') { nextLevel(); }
+  else if (S.phase === 'win') { S.totals = { time: 0, steps: 0, gems: 0 }; S.run = 1; startLevel(0); }
+}
+
+function useFlare() {
+  if (S.flares <= 0 || S.flareT > 0) return;
+  S.flares--;
+  S.flareT = FLARE_SECONDS;
+  SFX.flare();
+  updateHUD();
+}
+
+function onPointer(x, y) {
+  initAudio();
+  if (S.phase === 'title') { beginFromScreen(); return; }
+  if (S.phase === 'clear') { beginFromScreen(); return; }
+  if (S.phase === 'win') { beginFromScreen(); return; }
+  // in-game: convert to world cell and run there (mouse control)
+  var cam = camera();
+  var wx = cam.x + x, wy = cam.y + y;
+  var c = Math.floor(wx / TILE), r = Math.floor(wy / TILE);
+  if (r < 0 || c < 0 || r >= S.n || c >= S.n) return;
+  if (r === S.pr && c === S.pc) return;
+  if (!isOpen(r, c)) { SFX.bump(); bump(r - S.pr, c - S.pc); return; }
+  // only run to cells already lit or revealed (you cannot cheat into the dark)
+  if (!S.revealed[r * S.n + c]) return;
+  S.queue = pathTo(r, c);
+}
+canvas.addEventListener('mousedown', function (e) { onPointer(e.clientX, e.clientY); });
+canvas.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'mouse') onPointer(e.clientX, e.clientY); });
+canvas.addEventListener('mousemove', function (e) {
+  S.mouseX = e.clientX; S.mouseY = e.clientY;
+});
+window.addEventListener('mouseleave', function () { S.mouseX = S.mouseY = -1; });
+
+/* ---------------------------- update ----------------------------------- */
+function update(dt) {
+  if (S.phase !== 'playing') return;
+  if (S.started && S.flareT <= 0) S.time += dt;
+  if (S.flareT > 0) S.flareT = Math.max(0, S.flareT - dt);
+
+  // advance the tween; when it lands, apply cell effects and pull the queue
+  if (S.tween) {
+    var tw = S.tween;
+    tw.t += dt / MOVE_TIME;
+    var k = tw.t >= 1 ? 1 : ease(tw.t);
+    S.px = tw.fromX + (tw.toX - tw.fromX) * k;
+    S.py = tw.fromY + (tw.toY - tw.fromY) * k;
+    if (tw.t >= 1) {
+      S.pr = tw.tr; S.pc = tw.tc;
+      S.tween = null;
+      if (S.gems[S.pr * S.n + S.pc]) { S.gems[S.pr * S.n + S.pc] = 0; S.gemGot++; SFX.gem(); }
+      if (S.pr === S.exitR && S.pc === S.exitC) { reachExit(); return; }
+    }
+  } else if (S.queue.length) {
+    var next = S.queue.shift();
+    if (isOpen(next.r, next.c)) startTween(next.r, next.c);
+  }
+
+  // ease the wall-bump nudge back to zero
+  if (S.bumpX || S.bumpY) { S.bumpX *= 0.82; S.bumpY *= 0.82; if (Math.abs(S.bumpX) < 0.3) S.bumpX = 0; if (Math.abs(S.bumpY) < 0.3) S.bumpY = 0; }
+
+  revealAround();
+  updateHUD();
+}
+function ease(t) { return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t; }
+function reachExit() {
+  SFX.exit();
+  S.totals.time += S.time;
+  S.totals.steps += S.steps;
+  S.totals.gems += S.gemGot;
+  var best = S.best[S.level];
+  if (best === undefined || S.time < best) S.best[S.level] = S.time;
+  showClear();
+}
+
+/* ---------------------------- HUD -------------------------------------- */
+function fmtClock(t) {
+  var m = Math.floor(t / 60), s = t - m * 60;
+  return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+}
+function updateHUD() {
+  document.getElementById('hud-level').textContent = (S.level + 1) + ' / ' + LEVEL_SIZES.length;
+  document.getElementById('hud-run').textContent = S.run;
+  document.getElementById('hud-time').textContent = fmtClock(S.time);
+  document.getElementById('hud-steps').textContent = S.steps;
+  document.getElementById('hud-gems').textContent = S.gemGot + ' / ' + S.gemTotal;
+  document.getElementById('hud-flares').textContent = S.flares + (S.flareT > 0 ? ' *' : '');
+  var b = S.best[S.level];
+  document.getElementById('hud-best').textContent = b === undefined ? '' : ('best ' + fmtClock(b));
+}
+
+/* ---------------------------- render ----------------------------------- */
+function camera() {
+  var mazePx = S.n * TILE;
+  var x = S.px - W / 2, y = S.py - H / 2;
+  if (mazePx <= W) x = (mazePx - W) / 2; else x = Math.max(0, Math.min(mazePx - W, x));
+  if (mazePx <= H) y = (mazePx - H) / 2; else y = Math.max(0, Math.min(mazePx - H, y));
+  return { x: x, y: y };
+}
+function shade(col, k) {
+  return 'rgb(' + Math.round(col[0] * k) + ',' + Math.round(col[1] * k) + ',' + Math.round(col[2] * k) + ')';
+}
+function brightOf(r, c, x, y) {
+  // 1 in the torch core, falling to ~0 at the edge; dim for revealed-but-dark.
+  var dx = (c + 0.5) - x, dy = (r + 0.5) - y;
+  var d = Math.sqrt(dx * dx + dy * dy);
+  var rad = S.flareT > 0 ? FLARE_RADIUS : TORCH;
+  if (d <= rad) {
+    var t = 1 - d / rad;
+    return 0.46 + 0.54 * (t * t * (3 - 2 * t));
+  }
+  return S.revealed[r * S.n + c] ? 0.42 : 0;
+}
+function drawWorld() {
+  var cam = camera();
+  var x = S.px / TILE + (S.bumpX || 0) / TILE;
+  var y = S.py / TILE + (S.bumpY || 0) / TILE;
+  var c0 = Math.max(0, Math.floor(cam.x / TILE) - 1), c1 = Math.min(S.n - 1, Math.ceil((cam.x + W) / TILE) + 1);
+  var r0 = Math.max(0, Math.floor(cam.y / TILE) - 1), r1 = Math.min(S.n - 1, Math.ceil((cam.y + H) / TILE) + 1);
+
+  for (var r = r0; r <= r1; r++) {
+    for (var c = c0; c <= c1; c++) {
+      var b = brightOf(r, c, x, y);
+      if (b <= 0) continue;
+      var sx = c * TILE - cam.x, sy = r * TILE - cam.y;
+      if (S.walls[r * S.n + c]) {
+        ctx.fillStyle = shade(WALL, b);
+        ctx.fillRect(sx, sy, TILE + 0.5, TILE + 0.5);
+        if (b > 0.5) { // top-edge highlight for depth
+          ctx.fillStyle = shade(WALLTOP, b);
+          ctx.fillRect(sx, sy, TILE + 0.5, 2.5);
+        }
+      } else {
+        ctx.fillStyle = shade(FLOOR, b);
+        ctx.fillRect(sx, sy, TILE + 0.5, TILE + 0.5);
+      }
+    }
+  }
+
+  // exit beacon: a faint green glow always visible through the dark (the way out, marked)
+  drawBeacon(cam);
+  // gems (shown once lit or revealed)
+  for (var r = 0; r < S.n; r++) {
+    for (var c = 0; c < S.n; c++) {
+      if (!S.gems[r * S.n + c]) continue;
+      var b = brightOf(r, c, x, y);
+      if (b <= 0.05) continue;
+      drawGem(c * TILE - cam.x + TILE / 2, r * TILE - cam.y + TILE / 2, Math.min(1, b + 0.25));
+    }
+  }
+  // exit portal (when lit/revealed)
+  var eb = brightOf(S.exitR, S.exitC, x, y);
+  if (eb > 0.05) drawExit(S.exitC * TILE - cam.x + TILE / 2, S.exitR * TILE - cam.y + TILE / 2, eb);
+
+  // player torch glow + orb
+  var ppx = S.px - cam.x, ppy = S.py - cam.y;
+  drawTorchGlow(ppx, ppy);
+  drawPlayer(ppx, ppy);
+}
+function drawBeacon(cam) {
+  var bx = S.exitC * TILE - cam.x + TILE / 2, by = S.exitR * TILE - cam.y + TILE / 2;
+  if (bx < -100 || by < -100 || bx > W + 100 || by > H + 100) return;
+  var t = performance.now() / 1000, pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+  var g = ctx.createRadialGradient(bx, by, 0, bx, by, 100);
+  g.addColorStop(0, 'rgba(52,224,161,' + (0.30 + 0.14 * pulse) + ')');
+  g.addColorStop(1, 'rgba(52,224,161,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(bx - 100, by - 100, 200, 200);
+  // thin vertical light shaft
+  ctx.save();
+  ctx.globalAlpha = 0.18 + 0.10 * pulse;
+  ctx.fillStyle = '#34e0a1';
+  ctx.fillRect(bx - 3, by - H, 6, H + 40);
+  ctx.restore();
+  // a clear "EXIT" marker once the way out has been explored
+  if (S.revealed[S.exitR * S.n + S.exitC]) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '700 15px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(34,224,161,0.95)';
+    ctx.shadowColor = 'rgba(34,224,161,0.9)';
+    ctx.shadowBlur = 12;
+    ctx.fillText('EXIT', bx, by - 22);
+    ctx.restore();
+  }
+}
+function drawGem(x, y, a) {
+  var t = performance.now() / 1000, s = 1 + 0.18 * Math.sin(t * 4 + x);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, a));
+  ctx.translate(x, y); ctx.rotate(Math.PI / 4); ctx.scale(s, s);
+  ctx.fillStyle = '#3ad6ff';
+  ctx.fillRect(-4, -4, 8, 8);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(-2, -2, 3, 3);
+  ctx.restore();
+}
+function drawExit(x, y, a) {
+  var t = performance.now() / 1000, pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, a));
+  for (var i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(x, y, 6 + i * 7 + pulse * 3, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(52,224,161,' + (0.8 - i * 0.2) + ')';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(180,255,225,0.95)';
+  ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawTorchGlow(x, y) {
+  var rad = (S.flareT > 0 ? FLARE_RADIUS : TORCH) * TILE;
+  var g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+  g.addColorStop(0, 'rgba(255,200,120,0.20)');
+  g.addColorStop(0.55, 'rgba(255,180,90,0.06)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = g;
+  ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  ctx.restore();
+}
+function drawPlayer(x, y) {
+  var g = ctx.createRadialGradient(x, y, 0, x, y, 16);
+  g.addColorStop(0, 'rgba(255,225,150,0.9)');
+  g.addColorStop(1, 'rgba(255,200,87,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(x - 16, y - 16, 32, 32);
+  ctx.fillStyle = '#ffd27a';
+  ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff4d6';
+  ctx.beginPath(); ctx.arc(x - 2, y - 2, 2.6, 0, Math.PI * 2); ctx.fill();
+}
+function drawMinimap() {
+  var size = Math.min(200, Math.floor(Math.min(W, H) * 0.28));
+  var m = Math.max(size, 96);
+  var cell = m / S.n;
+  var ox = W - m - 14, oy = 14;
+  ctx.fillStyle = 'rgba(8,11,20,0.78)';
+  ctx.fillRect(ox - 5, oy - 5, m + 10, m + 10);
+  ctx.strokeStyle = 'rgba(140,160,210,0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(ox - 5.5, oy - 5.5, m + 11, m + 11);
+  for (var r = 0; r < S.n; r++) {
+    for (var c = 0; c < S.n; c++) {
+      var px = ox + c * cell, py = oy + r * cell;
+      if (!S.revealed[r * S.n + c]) continue;   // fills as you go
+      if (S.walls[r * S.n + c]) ctx.fillStyle = 'rgba(96,110,150,0.55)';
+      else ctx.fillStyle = 'rgba(150,170,220,0.5)';
+      ctx.fillRect(px, py, cell + 0.5, cell + 0.5);
+    }
+  }
+  // exit always marked on the map
+  var t = performance.now() / 1000, blink = 0.5 + 0.5 * Math.sin(t * 4);
+  ctx.fillStyle = 'rgba(52,224,161,' + (0.7 + 0.3 * blink) + ')';
+  ctx.fillRect(ox + S.exitC * cell + cell * 0.18, oy + S.exitR * cell + cell * 0.18, cell * 0.64, cell * 0.64);
+  // player
+  ctx.fillStyle = '#ffc857';
+  ctx.beginPath();
+  ctx.arc(ox + (S.pc + 0.5) * cell, oy + (S.pr + 0.5) * cell, Math.max(1.6, cell * 0.3), 0, Math.PI * 2);
+  ctx.fill();
+}
+function render() {
+  ctx.fillStyle = 'rgb(7,10,18)';
+  ctx.fillRect(0, 0, W, H);
+  if (S.phase === 'title') {
+    // a slowly drifting maze teaser behind the title
+    drawTitleTeaser();
+    return;
+  }
+  if (S.phase === 'win') { drawTitleTeaser(); return; }
+  drawWorld();
+  drawMinimap();
+}
+function drawTitleTeaser() {
+  // a quiet generated maze drifting behind the title, with the way out glowing
+  if (!S.teaserWalls) { S.teaserWalls = makeMaze(31); S.teaserT = 0; }
+  var t = S.teaserT = (S.teaserT || 0) + 0.0006;
+  var cell = Math.max(10, Math.min(W, H) / 34);
+  var n = 31, off = (Math.sin(t) * 40) | 0;
+  var ox = (W - n * cell) / 2 + off, oy = (H - n * cell) / 2;
+  for (var r = 0; r < n; r++) {
+    for (var c = 0; c < n; c++) {
+      if (S.teaserWalls[r * n + c]) {
+        ctx.fillStyle = 'rgba(98,114,164,0.48)';
+        ctx.fillRect(ox + c * cell, oy + r * cell, cell + 0.5, cell + 0.5);
+      }
+    }
+  }
+  // the green way out, glowing at the maze's far corner
+  var gx = ox + (n - 2.5) * cell, gy = oy + (n - 2.5) * cell;
+  var g = ctx.createRadialGradient(gx, gy, 0, gx, gy, cell * 4);
+  g.addColorStop(0, 'rgba(52,224,161,0.34)');
+  g.addColorStop(1, 'rgba(52,224,161,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(gx - cell * 4, gy - cell * 4, cell * 8, cell * 8);
+  // the amber "you are here" dot at the start
+  ctx.fillStyle = 'rgba(255,200,87,0.85)';
+  ctx.beginPath(); ctx.arc(ox + 1.5 * cell, oy + 1.5 * cell, cell * 0.28, 0, Math.PI * 2); ctx.fill();
+}
+
+/* ---------------------------- shot mode -------------------------------- */
+// Behind ?shot=start|play|end&seed=N the page stages one deterministic frame
+// (the scenes shots.json names) instead of the live loop, so the maker's
+// screenshots are stable, reproducible renders of the real game.
+function mulberry32(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shotMode() {
+  var q = new URLSearchParams(location.search);
+  var name = q.get('shot') || '';
+  if (name !== 'start' && name !== 'play' && name !== 'end') return null;
+  var seed = parseInt(q.get('seed') || '1', 10);
+  if (!isFinite(seed)) seed = 1;
+  return { name: name, seed: seed };
+}
+// Move the player into a cell instantly (shot mode only): reveal just that
+// cell, so the walked trail reads as a thin line on the map as it fills in.
+function moveTo(r, c) {
+  S.pr = r; S.pc = c;
+  S.px = (c + 0.5) * TILE; S.py = (r + 0.5) * TILE;
+  if (!S.started) S.started = true;
+  S.steps++;
+  S.time += MOVE_TIME;
+  if (S.gems[r * S.n + c]) { S.gems[r * S.n + c] = 0; S.gemGot++; }
+  S.revealed[r * S.n + c] = 1;
+}
+function stageShot(name) {
+  if (name === 'start') {
+    // The cover: the title over a quiet, fully-drawn maze teaser.
+    S.teaserWalls = makeMaze(31); S.teaserT = 0;
+    return;
+  }
+  if (name === 'end') {
+    // The finish: a real run to the exit, shown on the "Escaped!" screen.
+    startLevel(1);
+    var endPath = pathTo(S.exitR, S.exitC);
+    for (var i = 0; i < endPath.length; i++) moveTo(endPath[i].r, endPath[i].c);
+    reachExit();
+    return;
+  }
+  // play: walk partway toward the exit, then a flare lights a wide area around
+  // the player, so the shot shows the maze, the trail, and the still-dark exit.
+  startLevel(3);
+  var path = pathTo(S.exitR, S.exitC);
+  var steps = Math.max(10, Math.floor(path.length * 0.4));
+  for (var j = 0; j < steps; j++) moveTo(path[j].r, path[j].c);
+  useFlare();
+  revealAround();
+  updateHUD();
+}
+
+/* -------------------- shot chrome: canvas UI for the screenshots --------- */
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function drawShotHud() {
+  var x = 14, y = 14, w = 212;
+  ctx.save();
+  ctx.fillStyle = 'rgba(10,14,26,0.85)';
+  rr(x, y, w, 152, 12); ctx.fill();
+  ctx.strokeStyle = 'rgba(140,160,210,0.25)';
+  ctx.lineWidth = 1;
+  rr(x + 0.5, y + 0.5, w - 1, 151, 12); ctx.stroke();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffc857';
+  ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('TORCHLIGHT', x + 16, y + 21);
+  var rows = [
+    ['LEVEL', (S.level + 1) + ' / ' + LEVEL_SIZES.length, '#dbe4ff'],
+    ['RUN', String(S.run), '#dbe4ff'],
+    ['TIME', fmtClock(S.time), '#dbe4ff'],
+    ['STEPS', String(S.steps), '#dbe4ff'],
+    ['GEMS', S.gemGot + ' / ' + S.gemTotal, '#3ad6ff'],
+    ['FLARES', String(S.flares) + (S.flareT > 0 ? ' *' : ''), '#ffb37a']
+  ];
+  var ry = y + 43;
+  for (var i = 0; i < rows.length; i++) {
+    ctx.fillStyle = '#8b9bc6';
+    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(rows[i][0], x + 16, ry);
+    ctx.fillStyle = rows[i][2];
+    ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(rows[i][1], x + w - 16, ry);
+    ry += 18;
+  }
+  ctx.restore();
+}
+function drawShotTitle() {
+  var cx = W / 2;
+  var g = ctx.createRadialGradient(cx, H * 0.42, 40, cx, H * 0.42, Math.max(W, H) * 0.75);
+  g.addColorStop(0, 'rgba(7,9,16,0.80)');
+  g.addColorStop(0.55, 'rgba(7,9,16,0.52)');
+  g.addColorStop(1, 'rgba(7,9,16,0.10)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.font = '800 76px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = 'rgba(255,200,87,0.55)';
+  ctx.shadowBlur = 34;
+  ctx.fillText('TORCHLIGHT', cx, H * 0.30);
+  ctx.shadowBlur = 0;
+  ctx.font = '400 20px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#dbe4ff';
+  ctx.fillText('A maze that fills in as you go. Find the green way out.', cx, H * 0.44);
+  ctx.font = '400 16px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#8b9bc6';
+  ctx.fillText('Move with WASD or the arrow keys, or click a lit path', cx, H * 0.55);
+  ctx.fillText('Grab the cyan gems in dead ends   ·   Space to flare', cx, H * 0.60);
+  ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#34e0a1';
+  ctx.fillText('Press Enter or click to light the torch', cx, H * 0.70);
+}
+function drawShotEnd() {
+  ctx.fillStyle = 'rgba(5,8,16,0.62)';
+  ctx.fillRect(0, 0, W, H);
+  var cx = W / 2, cy = H * 0.44;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.font = '800 56px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#34e0a1';
+  ctx.shadowColor = 'rgba(52,224,161,0.5)';
+  ctx.shadowBlur = 30;
+  ctx.fillText('Escaped!', cx, cy - 46);
+  ctx.shadowBlur = 0;
+  ctx.font = '600 22px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#dbe4ff';
+  ctx.fillText('Time ' + fmtClock(S.time) + '   ·   ' + S.steps + ' steps   ·   ' + S.gemGot + ' / ' + S.gemTotal + ' gems', cx, cy + 12);
+  ctx.font = '400 16px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#8b9bc6';
+  ctx.fillText('The map filled in behind you as you ran', cx, cy + 50);
+}
+function renderShot() {
+  ctx.fillStyle = 'rgb(7,10,18)';
+  ctx.fillRect(0, 0, W, H);
+  if (S.phase === 'title') {
+    drawTitleTeaser();
+    drawShotTitle();
+  } else if (S.phase === 'clear' || S.phase === 'win') {
+    drawWorld();
+    drawMinimap();
+    drawShotEnd();
+  } else {
+    drawWorld();
+    drawMinimap();
+    drawShotHud();
+  }
+}
+
+/* ---------------------------- loop ------------------------------------- */
+var SHOT = shotMode();
+if (SHOT) {
+  // A deterministic frame for the maker's screenshots: seed the maze, stage it,
+  // draw once and stop (no animation loop, so the capture is stable). All the
+  // UI is drawn on the canvas here, so one canvas export is the whole frame.
+  Math.random = mulberry32(SHOT.seed);
+  // Fixed export size, independent of the window's size.
+  DPR = 1; W = 1280; H = 720;
+  canvas.width = 1280; canvas.height = 720;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  stageShot(SHOT.name);
+  titleEl.classList.add('hidden');
+  clearEl.classList.add('hidden');
+  winEl.classList.add('hidden');
+  hudEl.classList.add('hidden');
+  renderShot();
+  // Offer the frame as a downloadable file (the maker's screenshot tool clicks it).
+  var names = { start: '1-start.jpg', play: '2-play.jpg', end: '3-end.jpg' };
+  var a = document.createElement('a');
+  a.id = 'shot-anchor';
+  a.href = canvas.toDataURL('image/jpeg', 0.92);
+  a.download = names[SHOT.name] || 'shot.jpg';
+  a.textContent = 'shot';
+  a.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;';
+  document.body.appendChild(a);
+} else {
+  var last = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+say('Torchlight. Find the green exit. Move with the keyboard or click with the mouse.');
+</script>
+</body>
+</html>
